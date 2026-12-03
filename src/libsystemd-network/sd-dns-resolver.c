@@ -184,7 +184,7 @@ int dnr_parse_svc_params(const uint8_t *option, size_t len, sd_dns_resolver *res
         _cleanup_free_ char *dohpath = NULL;
         bool alpn = false;
 
-        uint16_t lastkey = 0;
+        int32_t lastkey = -1;
         while (offset < len) {
                 if (offset + 4 > len)
                         return -EBADMSG;

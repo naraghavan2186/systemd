@@ -10,6 +10,7 @@
 #include "dhcp6-lease-internal.h"
 #include "dns-domain.h"
 #include "dns-resolver-internal.h"
+#include "errno-util.h"
 #include "network-common.h"
 #include "set.h"
 #include "sort-util.h"
@@ -503,15 +504,16 @@ static int dhcp6_lease_add_dnr(sd_dhcp6_lease *lease, const uint8_t *optval, siz
         if (!res.addrs)
                 return -ENOMEM;
 
-        for (size_t i = 0; i < n_addrs; i++) {
-                union in_addr_union addr = {.in6 = addrs[i]};
-                /* RFC9463 § 6.2 client MUST discard multicast and host loopback addresses */
+        FOREACH_ARRAY(a, addrs, n_addrs) {
+                union in_addr_union addr = { .in6 = *a };
+                /* RFC9463 § 4.2: client MUST silently discard multicast and host loopback addresses */
                 if (in_addr_is_multicast(AF_INET6, &addr) ||
                     in_addr_is_localhost(AF_INET6, &addr))
-                        return -EBADMSG;
-                res.addrs[i] = addr;
+                        continue;
+                res.addrs[res.n_addrs++] = addr;
         }
-        res.n_addrs = n_addrs;
+        if (res.n_addrs == 0)
+                return -EBADMSG;
         res.family = AF_INET6;
 
         /* svc params */
@@ -1052,9 +1054,11 @@ static int dhcp6_lease_parse_message(
 
                 case SD_DHCP6_OPTION_V6_DNR:
                         r = dhcp6_lease_add_dnr(lease, optval, optlen);
+                        if (ERRNO_IS_NEG_RESOURCE(r))
+                                return r;
                         if (r < 0)
-                                return log_dhcp6_client_errno(client, r, "Failed to parse DNR option, ignoring: %m");
-                        if (r == 0)
+                                log_dhcp6_client_errno(client, r, "Failed to parse DNR option, ignoring: %m");
+                        else if (r == 0)
                                 log_dhcp6_client(client, "Received ADN-only DNRv6 option, ignoring.");
 
                         break;
